@@ -1,0 +1,49 @@
+#!/bin/bash
+# Template for adding a custom package manager to dotfiles-manager.
+# Copy to managers/<name>.sh, make executable, and add <name> to ENABLED_MANAGERS in settings.conf.
+set -euo pipefail
+
+LIST_FILE="$APPS_DIR/example.txt"
+
+is_available() {
+  command -v example-cli >/dev/null 2>&1
+}
+
+do_export() {
+  is_available || return 0
+  mkdir -p "$APPS_DIR"
+  # example-cli list > "$LIST_FILE"
+}
+
+do_install() {
+  is_available || return 0
+  [ -f "$LIST_FILE" ] || return 0
+  # while IFS= read -r pkg || [ -n "$pkg" ]; do
+  #   [ -z "$pkg" ] && continue
+  #   example-cli install "$pkg" || true
+  # done < "$LIST_FILE"
+}
+
+do_update() {
+  is_available || return 0
+  # example-cli upgrade || true
+  do_export
+}
+
+do_status() {
+  if ! is_available; then
+    echo "not installed"
+    return 0
+  fi
+  local count=0
+  [ -f "$LIST_FILE" ] && count="$(grep -c '[^[:space:]]' "$LIST_FILE" || true)"
+  echo "ready (${count} items)"
+}
+
+case "${1:-}" in
+  install) do_install ;;
+  export)  do_export ;;
+  update)  do_update ;;
+  status)  do_status ;;
+  *) echo "Usage: $0 {install|export|update|status}" >&2; exit 1 ;;
+esac
