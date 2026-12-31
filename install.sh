@@ -27,7 +27,7 @@ main() {
 
   # Install Brewfile first on macOS/Linuxbrew so runtimes (node, python, etc.) exist
   if command -v brew >/dev/null 2>&1 && [[ " $ENABLED_MANAGERS " == *" brew "* ]]; then
-    bash "$SCRIPT_DIR/managers/brew.sh" install || echo "Warning: brew install encountered errors; continuing." >&2
+    bash "$SCRIPT_DIR/managers/brew.sh" restore || echo "Warning: brew restore encountered errors; continuing." >&2
   fi
 
   # Symlink dotfiles from BACKUP_DIR -> ~
@@ -46,8 +46,8 @@ main() {
     [ "$mgr" = "brew" ] && continue
     local mgr_script="$SCRIPT_DIR/managers/${mgr}.sh"
     [ -f "$mgr_script" ] || continue
-    echo ">>> Installing via $mgr..."
-    bash "$mgr_script" install || echo "Warning: [$mgr] install failed; continuing." >&2
+    echo ">>> Restoring via $mgr..."
+    bash "$mgr_script" restore || echo "Warning: [$mgr] restore failed; continuing." >&2
   done
 
   # Run optional personal setup hook (gitignored)

@@ -7,12 +7,12 @@ is_available() {
   [ -x "$TPM_BIN/install_plugins" ]
 }
 
-do_export() {
+do_dump() {
   # tpm reads plugins from ~/.tmux.conf directly
   return 0
 }
 
-do_install() {
+do_restore() {
   is_available || return 0
   "$TPM_BIN/install_plugins"
 }
@@ -31,9 +31,9 @@ do_status() {
 }
 
 case "${1:-}" in
-  install) do_install ;;
-  export)  do_export ;;
+  restore) do_restore ;;
+  dump)    do_dump ;;
   update)  do_update ;;
   status)  do_status ;;
-  *) echo "Usage: $0 {install|export|update|status}" >&2; exit 1 ;;
+  *) echo "Usage: $0 {restore|dump|update|status}" >&2; exit 1 ;;
 esac

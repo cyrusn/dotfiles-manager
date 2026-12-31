@@ -7,13 +7,20 @@ is_available() {
   command -v brew >/dev/null 2>&1
 }
 
-do_export() {
+do_dump() {
   is_available || return 0
   mkdir -p "$APPS_DIR"
-  brew bundle dump --describe --force --file="$LIST_FILE"
+  local tmp
+  tmp="$(mktemp)"
+  if brew bundle dump --force --file="$tmp"; then
+    mv "$tmp" "$LIST_FILE"
+  else
+    rm -f "$tmp"
+    return 1
+  fi
 }
 
-do_install() {
+do_restore() {
   is_available || return 0
   [ -f "$LIST_FILE" ] || return 0
   brew update
@@ -29,7 +36,7 @@ do_update() {
   export NONINTERACTIVE=1
   brew update
   brew upgrade
-  do_export
+  do_dump
   brew cleanup
 }
 
@@ -44,9 +51,9 @@ do_status() {
 }
 
 case "${1:-}" in
-  install) do_install ;;
-  export)  do_export ;;
+  restore) do_restore ;;
+  dump)    do_dump ;;
   update)  do_update ;;
   status)  do_status ;;
-  *) echo "Usage: $0 {install|export|update|status}" >&2; exit 1 ;;
+  *) echo "Usage: $0 {restore|dump|update|status}" >&2; exit 1 ;;
 esac

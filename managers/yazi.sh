@@ -9,12 +9,12 @@ has_ya_pkg() {
   ya pkg --help >/dev/null 2>&1
 }
 
-do_export() {
+do_dump() {
   # yazi reads packages from ~/.config/yazi/package.toml directly
   return 0
 }
 
-do_install() {
+do_restore() {
   is_available || return 0
   if has_ya_pkg; then
     ya pkg install </dev/null
@@ -45,9 +45,9 @@ do_status() {
 }
 
 case "${1:-}" in
-  install) do_install ;;
-  export)  do_export ;;
+  restore) do_restore ;;
+  dump)    do_dump ;;
   update)  do_update ;;
   status)  do_status ;;
-  *) echo "Usage: $0 {install|export|update|status}" >&2; exit 1 ;;
+  *) echo "Usage: $0 {restore|dump|update|status}" >&2; exit 1 ;;
 esac

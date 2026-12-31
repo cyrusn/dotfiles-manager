@@ -7,17 +7,21 @@ is_available() {
   command -v npm >/dev/null 2>&1
 }
 
-do_export() {
+do_dump() {
   is_available || return 0
   mkdir -p "$APPS_DIR"
+  local out=""
   if command -v jq >/dev/null 2>&1; then
-    npm ls -g -depth=1 --json 2>/dev/null | jq -r '.dependencies // {} | keys[]' > "$LIST_FILE"
+    out="$(npm ls -g --depth=0 --json 2>/dev/null | jq -r '.dependencies // {} | keys[]' || true)"
   else
-    npm ls -g --depth=0 --parseable 2>/dev/null | tail -n +2 | xargs -n1 basename > "$LIST_FILE"
+    out="$(npm ls -g --depth=0 --parseable 2>/dev/null | tail -n +2 | xargs -n1 basename 2>/dev/null || true)"
+  fi
+  if [ -n "$out" ]; then
+    printf '%s\n' "$out" > "$LIST_FILE"
   fi
 }
 
-do_install() {
+do_restore() {
   is_available || return 0
   [ -f "$LIST_FILE" ] || return 0
   while IFS= read -r pkg || [ -n "$pkg" ]; do
@@ -29,9 +33,8 @@ do_install() {
 
 do_update() {
   is_available || return 0
-  npm install -g npm@latest --no-audit --no-fund || true
   npm update -g --no-audit --no-fund || true
-  do_export
+  do_dump
 }
 
 do_status() {
@@ -45,9 +48,9 @@ do_status() {
 }
 
 case "${1:-}" in
-  install) do_install ;;
-  export)  do_export ;;
+  restore) do_restore ;;
+  dump)    do_dump ;;
   update)  do_update ;;
   status)  do_status ;;
-  *) echo "Usage: $0 {install|export|update|status}" >&2; exit 1 ;;
+  *) echo "Usage: $0 {restore|dump|update|status}" >&2; exit 1 ;;
 esac

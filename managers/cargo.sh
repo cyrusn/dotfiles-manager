@@ -7,13 +7,13 @@ is_available() {
   command -v cargo >/dev/null 2>&1
 }
 
-do_export() {
+do_dump() {
   is_available || return 0
   mkdir -p "$APPS_DIR"
   cargo install --list 2>/dev/null | awk '/^[a-zA-Z0-9_-]+ v[0-9]/ {print $1}' > "$LIST_FILE" || true
 }
 
-do_install() {
+do_restore() {
   is_available || return 0
   [ -f "$LIST_FILE" ] || return 0
   while IFS= read -r pkg || [ -n "$pkg" ]; do
@@ -30,7 +30,7 @@ do_update() {
       cargo install "$pkg" || true
     done < "$LIST_FILE"
   fi
-  do_export
+  do_dump
 }
 
 do_status() {
@@ -44,9 +44,9 @@ do_status() {
 }
 
 case "${1:-}" in
-  install) do_install ;;
-  export)  do_export ;;
+  restore) do_restore ;;
+  dump)    do_dump ;;
   update)  do_update ;;
   status)  do_status ;;
-  *) echo "Usage: $0 {install|export|update|status}" >&2; exit 1 ;;
+  *) echo "Usage: $0 {restore|dump|update|status}" >&2; exit 1 ;;
 esac

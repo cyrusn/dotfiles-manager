@@ -7,13 +7,13 @@ is_available() {
   command -v code >/dev/null 2>&1
 }
 
-do_export() {
+do_dump() {
   is_available || return 0
   mkdir -p "$APPS_DIR"
   code --list-extensions > "$LIST_FILE"
 }
 
-do_install() {
+do_restore() {
   is_available || return 0
   [ -f "$LIST_FILE" ] || return 0
   while IFS= read -r ext || [ -n "$ext" ]; do
@@ -25,7 +25,7 @@ do_install() {
 do_update() {
   is_available || return 0
   code --update-extensions || true
-  do_export
+  do_dump
 }
 
 do_status() {
@@ -39,9 +39,9 @@ do_status() {
 }
 
 case "${1:-}" in
-  install) do_install ;;
-  export)  do_export ;;
+  restore) do_restore ;;
+  dump)    do_dump ;;
   update)  do_update ;;
   status)  do_status ;;
-  *) echo "Usage: $0 {install|export|update|status}" >&2; exit 1 ;;
+  *) echo "Usage: $0 {restore|dump|update|status}" >&2; exit 1 ;;
 esac

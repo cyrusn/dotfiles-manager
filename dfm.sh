@@ -88,9 +88,9 @@ interactive_menu() {
     local choice
     choice="$(printf '%s\n' \
       "tree      - Manage dotfiles & folders tree (Sync folder)" \
-      "export    - Export all enabled app/package lists to $APPS_DIR" \
+      "dump      - Dump all enabled app/package lists to $APPS_DIR" \
       "update    - Upgrade all enabled apps & dump lists" \
-      "install   - Restore / install all saved apps & packages" \
+      "restore   - Restore all saved apps & packages" \
       "repos     - Clone / pull standalone GitHub config repos" \
       "snapshot  - Snapshot GitHub config repos to $SNAPSHOTS_DIR" \
       "status    - Show current settings & manager status" \
@@ -104,9 +104,9 @@ interactive_menu() {
 
     case "$choice" in
       tree)     bash "$ROOT_DIR/manage_backup.sh" ;;
-      export)   run_managers export all ;;
+      dump)     run_managers dump all ;;
       update)   run_managers update all ;;
-      install)  run_managers install all ;;
+      restore)  run_managers restore all ;;
       repos)    bash "$ROOT_DIR/install_repos.sh" ;;
       snapshot) snapshot_github_repos ;;
       status)   show_status; printf "\nPress Enter to continue..."; read -r _ ;;
@@ -121,9 +121,9 @@ Usage: dfm [command] [args]
 Commands:
   (no args)           Open interactive menu
   tree                Open dotfiles & folders tree manager
-  export [mgr|all]    Export installed package lists (default: all)
+  dump [mgr|all]      Dump installed package lists (default: all)
   update [mgr|all]    Upgrade packages and dump lists (default: all)
-  install [mgr|all]   Install saved package lists (default: all)
+  restore [mgr|all]   Restore saved package lists (default: all)
   repos               Clone/update standalone GitHub config repos
   snapshot            Snapshot GitHub config repos to SNAPSHOTS_DIR
   status              Show settings and package manager status
@@ -135,9 +135,9 @@ main() {
   case "$cmd" in
     "")       interactive_menu ;;
     tree)     bash "$ROOT_DIR/manage_backup.sh" "${2:-}" ;;
-    export)   run_managers export "${2:-all}" ;;
+    dump)     run_managers dump "${2:-all}" ;;
     update)   run_managers update "${2:-all}" ;;
-    install)  run_managers install "${2:-all}" ;;
+    restore)  run_managers restore "${2:-all}" ;;
     repos)    bash "$ROOT_DIR/install_repos.sh" ;;
     snapshot) snapshot_github_repos ;;
     status)   show_status ;;

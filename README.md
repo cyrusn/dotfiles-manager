@@ -29,4 +29,4 @@ Cross-platform (**macOS & Linux**, **`zsh` / `bash` / `fish`**) dotfiles and pac
    ```sh
    dfm
    ```
-   Or run subcommands directly: `dfm tree`, `dfm export`, `dfm update`, `dfm install`, `dfm repos`, `dfm snapshot`, `dfm status`.
+   Or run subcommands directly: `dfm tree`, `dfm dump`, `dfm update`, `dfm restore`, `dfm repos`, `dfm snapshot`, `dfm status`.

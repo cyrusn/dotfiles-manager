@@ -31,13 +31,13 @@ list_user_packages() {
     | grep -vE '^(-e|pip==|setuptools==|wheel==)' || true
 }
 
-do_export() {
+do_dump() {
   is_available || return 0
   mkdir -p "$APPS_DIR"
   list_user_packages > "$LIST_FILE"
 }
 
-do_install() {
+do_restore() {
   is_available || return 0
   [ -f "$LIST_FILE" ] || return 0
   local flags=()
@@ -69,7 +69,7 @@ do_update() {
       pip3 install -U "${flags[@]}" "$pkg" || echo "Warning: failed to update pip3 package $pkg" >&2
     done <<< "$pkgs"
   fi
-  do_export
+  do_dump
 }
 
 do_status() {
@@ -83,9 +83,9 @@ do_status() {
 }
 
 case "${1:-}" in
-  install) do_install ;;
-  export)  do_export ;;
+  restore) do_restore ;;
+  dump)    do_dump ;;
   update)  do_update ;;
   status)  do_status ;;
-  *) echo "Usage: $0 {install|export|update|status}" >&2; exit 1 ;;
+  *) echo "Usage: $0 {restore|dump|update|status}" >&2; exit 1 ;;
 esac

@@ -1,6 +1,7 @@
 #!/bin/bash
 # Template for adding a custom package manager to dotfiles-manager.
 # Copy to managers/<name>.sh, make executable, and add <name> to ENABLED_MANAGERS in settings.conf.
+# Each manager implements: restore, dump, update, status.
 set -euo pipefail
 
 LIST_FILE="$APPS_DIR/example.txt"
@@ -9,13 +10,13 @@ is_available() {
   command -v example-cli >/dev/null 2>&1
 }
 
-do_export() {
+do_dump() {
   is_available || return 0
   mkdir -p "$APPS_DIR"
   # example-cli list > "$LIST_FILE"
 }
 
-do_install() {
+do_restore() {
   is_available || return 0
   [ -f "$LIST_FILE" ] || return 0
   # while IFS= read -r pkg || [ -n "$pkg" ]; do
@@ -27,7 +28,7 @@ do_install() {
 do_update() {
   is_available || return 0
   # example-cli upgrade || true
-  do_export
+  do_dump
 }
 
 do_status() {
@@ -41,9 +42,9 @@ do_status() {
 }
 
 case "${1:-}" in
-  install) do_install ;;
-  export)  do_export ;;
+  restore) do_restore ;;
+  dump)    do_dump ;;
   update)  do_update ;;
   status)  do_status ;;
-  *) echo "Usage: $0 {install|export|update|status}" >&2; exit 1 ;;
+  *) echo "Usage: $0 {restore|dump|update|status}" >&2; exit 1 ;;
 esac
