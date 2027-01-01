@@ -157,42 +157,129 @@ show_status() {
   done
 }
 
-preview_action() {
+describe_action() {
   local action="${1:-}"
   case "$action" in
     tree)
-      echo "=== Dotfiles Tree Preview ($BACKUP_DIR) ==="
-      bash "$ROOT_DIR/core/manage_backup.sh" status | head -n 30
+      cat <<EOF
+dfm tree — Interactive Dotfiles & Folders Manager
+
+Opens a fast curses TUI to manage which files and folders in ~/
+and ~/.config/ are backed up to:
+  $BACKUP_DIR
+
+Controls:
+  j/k, C-d/C-u  Move / scroll
+  l/→, h/←      Unfold inline + jump to child / fold or parent
+  Enter         Zoom into a folder
+  Space         Toggle backup ([ON] / [*ON] / [Off] / [*Off])
+  x             Queue delete ([*Del], confirmed on w)
+  s             Toggle file sizes
+  i / /         Filter paths (Enter to keep, c to clear)
+  p / ?         Toggle preview pane
+  w / q         Save changes / Quit without saving
+EOF
       ;;
-    dump|update)
-      echo "=== $action ($ENABLED_MANAGERS) ==="
-      show_status
-      echo ""
-      echo "=== Saved Lists ($APPS_DIR) ==="
-      ls -lh "$APPS_DIR" 2>/dev/null || echo "(empty)"
+    dump)
+      cat <<EOF
+dfm dump [mgr|all] — Export Installed Package Lists
+
+Exports lists of currently installed packages (without upgrading)
+for all enabled managers:
+  $ENABLED_MANAGERS
+
+Saved lists in $APPS_DIR:
+EOF
+      ls -lh "$APPS_DIR" 2>/dev/null || echo "  (none yet)"
       ;;
-    restore|setup)
-      echo "=== $action ==="
-      echo "Restores: dotfiles symlinks + GitHub repos + saved package lists"
-      echo ""
-      show_status
+    update)
+      cat <<EOF
+dfm update [mgr|all] — Upgrade Packages & Refresh Lists
+
+Upgrades installed packages non-interactively and then refreshes
+their saved lists in:
+  $APPS_DIR
+
+Enabled managers:
+  $ENABLED_MANAGERS
+EOF
       ;;
-    repos|snapshot)
-      echo "=== GitHub Repos ($GITHUB_MANIFEST) ==="
-      if [ -f "$GITHUB_MANIFEST" ]; then
-        cat "$GITHUB_MANIFEST"
-      else
-        echo "(not found)"
-      fi
-      echo ""
-      echo "=== Snapshots ($SNAPSHOTS_DIR) ==="
-      ls -la "$SNAPSHOTS_DIR" 2>/dev/null || echo "(none yet)"
+    restore)
+      cat <<EOF
+dfm restore [all|dotfiles|repos|mgr] — Restore Environment
+
+Restores your backed-up environment onto this machine:
+  1. Brewfile (if brew is enabled)
+  2. Dotfiles symlinks ($BACKUP_DIR -> ~)
+  3. Standalone GitHub repos ($GITHUB_MANIFEST)
+  4. Remaining package/plugin managers ($ENABLED_MANAGERS)
+  5. Optional personal script ($USER_SETUP_SCRIPT)
+EOF
       ;;
-    status|init)
-      show_status
+    repos)
+      cat <<EOF
+dfm repos — Sync Standalone GitHub Config Repos
+
+Clones missing repos or runs 'git pull --ff-only' for existing
+repos listed in:
+  $GITHUB_MANIFEST
+
+Entries:
+EOF
+      [ -f "$GITHUB_MANIFEST" ] && cat "$GITHUB_MANIFEST" || echo "  (not found)"
+      ;;
+    snapshot)
+      cat <<EOF
+dfm snapshot — Backup Unpushed GitHub Configs
+
+Mirrors each repo in $GITHUB_MANIFEST (excluding .git) into:
+  $SNAPSHOTS_DIR
+
+Protects uncommitted/unpushed local edits in your sync folder
+without cluttering your GitHub commit history.
+EOF
       ;;
     schedule)
+      cat <<EOF
+dfm schedule [weekly|daily|off|status|run] — Automatic Updates
+
+Configures automatic scheduled updates (runs 'dfm update all'
+and 'dfm snapshot'):
+  macOS: launchd (~/Library/LaunchAgents/com.dfm.scheduled-update.plist)
+  Linux: crontab (# dfm-scheduled-update)
+
+Current status:
+EOF
       manage_schedule status
+      ;;
+    init)
+      cat <<EOF
+dfm init — Initialize User Config
+
+Creates default configuration files in $DFM_CONFIG_DIR if they
+do not already exist (never overwrites existing files):
+  - $DFM_CONFIG_DIR/settings.conf
+  - $DFM_CONFIG_DIR/github_repos.txt
+EOF
+      ;;
+    setup)
+      cat <<EOF
+dfm setup — First-Time Machine Bootstrap
+
+Sets up a brand-new macOS or Linux machine from scratch:
+  1. Installs Homebrew (macOS) & core tools (stow, fzf, jq)
+  2. Initializes ~/.config/dfm/ (dfm init)
+  3. Links dfm into ~/.local/bin/dfm (if not installed via Brew)
+  4. Runs 'dfm restore all'
+EOF
+      ;;
+    status)
+      cat <<EOF
+dfm status — Active Configuration & Manager Status
+
+Displays all resolved paths from $DFM_CONFIG_DIR/settings.conf
+and checks availability + saved package counts for each manager.
+EOF
       ;;
   esac
 }
@@ -332,10 +419,10 @@ interactive_menu() {
       "setup     - First-time machine bootstrap (Homebrew, deps, links & restore)" \
       "status    - Show current settings & manager status" \
       | fzf --disabled --height=70% --reverse \
-          --preview="bash \"$ROOT_DIR/dfm\" _preview {1}" \
-          --preview-window="right:55%:wrap" \
-          --bind='j:down,k:up,p:toggle-preview,?:toggle-preview,q:abort,esc:abort' \
-          --header="j/k: move | p: toggle preview | Enter: run | q: quit" \
+          --preview="bash \"$ROOT_DIR/dfm\" _describe {1}" \
+          --preview-window="right:58%:wrap:hidden" \
+          --bind='j:down,k:up,?:toggle-preview,p:toggle-preview,q:abort,esc:abort' \
+          --header="j/k: move | ?: description | Enter: run | q: quit" \
           --prompt="dfm> " \
       | awk '{print $1}')" || break
 
@@ -391,7 +478,7 @@ main() {
     snapshot) snapshot_github_repos ;;
     schedule) manage_schedule "${2:-}" ;;
     status)   show_status ;;
-    _preview) preview_action "${2:-}" ;;
+    _describe) describe_action "${2:-}" ;;
     -h|--help|help) usage ;;
     *)        echo "Unknown command: $cmd" >&2; usage; exit 1 ;;
   esac
