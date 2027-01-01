@@ -7,14 +7,6 @@ source "$SCRIPT_DIR/lib/common.sh"
 load_dfm_settings "$SCRIPT_DIR"
 
 main() {
-  # Link ~/.terminal_settings -> this directory
-  local target_link="$HOME/.terminal_settings"
-  if [ -L "$target_link" ]; then
-    ln -sfn "$SCRIPT_DIR" "$target_link"
-  elif [ ! -e "$target_link" ]; then
-    ln -s "$SCRIPT_DIR" "$target_link"
-  fi
-
   if is_macos; then
     sudo -v || true
     if ! command -v brew >/dev/null 2>&1; then
@@ -32,10 +24,15 @@ main() {
     done
   fi
 
-  # Link dfm CLI into ~/.local/bin/dfm for zsh/bash/fish
-  mkdir -p "$HOME/.local/bin"
-  ln -sfn "$SCRIPT_DIR/dfm" "$HOME/.local/bin/dfm"
-  echo "Linked $HOME/.local/bin/dfm -> $SCRIPT_DIR/dfm"
+  # Ensure user config exists in ~/.config/dfm/
+  bash "$SCRIPT_DIR/dfm" init
+
+  # Link dfm CLI into ~/.local/bin/dfm when not already installed via Homebrew
+  if ! command -v dfm >/dev/null 2>&1; then
+    mkdir -p "$HOME/.local/bin"
+    ln -sfn "$SCRIPT_DIR/dfm" "$HOME/.local/bin/dfm"
+    echo "Linked $HOME/.local/bin/dfm -> $SCRIPT_DIR/dfm"
+  fi
 
   # Restore dotfiles, GitHub repos, and package lists
   bash "$SCRIPT_DIR/dfm" restore all

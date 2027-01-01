@@ -1,6 +1,8 @@
 .DS_Store
+__pycache__/
+*.pyc
 
-# Personal settings, dotfiles, snapshots, app lists, logs, and repo manifest (local/cloud-synced only, never GitHub)
+# Personal settings & data (if run directly from a local folder)
 config/settings.conf
 config/github_repos.txt
 dotfiles/

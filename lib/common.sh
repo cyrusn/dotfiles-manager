@@ -1,23 +1,31 @@
 #!/bin/bash
-# Shared helpers and settings loader for dotfiles-manager
+# Shared helpers and settings loader for dotfiles-manager (dfm)
 
 load_dfm_settings() {
   local root_dir="$1"
   SCRIPT_DIR="$root_dir"
+  DFM_CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/dfm"
+  DFM_DATA_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/dfm-data"
 
-  # Defaults
-  BACKUP_DIR="$SCRIPT_DIR/dotfiles"
-  APPS_DIR="$SCRIPT_DIR/apps"
-  SNAPSHOTS_DIR="$SCRIPT_DIR/repo_snapshots"
-  GITHUB_MANIFEST="$SCRIPT_DIR/config/github_repos.txt"
+  # Defaults (safe when installed via Homebrew or ~/.local/share/dfm)
+  BACKUP_DIR="$DFM_DATA_DIR/dotfiles"
+  APPS_DIR="$DFM_DATA_DIR/apps"
+  SNAPSHOTS_DIR="$DFM_DATA_DIR/repo_snapshots"
+  LOGS_DIR="$DFM_DATA_DIR/logs"
+  GITHUB_MANIFEST="$DFM_CONFIG_DIR/github_repos.txt"
+  USER_SETUP_SCRIPT="$DFM_CONFIG_DIR/setup.sh"
   ENABLED_MANAGERS="brew npm pip uv cargo vscode fisher tpm yazi"
 
-  if [ -f "$SCRIPT_DIR/config/settings.conf" ]; then
+  if [ -f "$DFM_CONFIG_DIR/settings.conf" ]; then
+    # shellcheck disable=SC1091
+    source "$DFM_CONFIG_DIR/settings.conf"
+  elif [ -f "$SCRIPT_DIR/config/settings.conf" ]; then
+    # Fallback for legacy local-folder setups
     # shellcheck disable=SC1091
     source "$SCRIPT_DIR/config/settings.conf"
   fi
 
-  export SCRIPT_DIR BACKUP_DIR APPS_DIR SNAPSHOTS_DIR GITHUB_MANIFEST ENABLED_MANAGERS
+  export SCRIPT_DIR DFM_CONFIG_DIR DFM_DATA_DIR BACKUP_DIR APPS_DIR SNAPSHOTS_DIR LOGS_DIR GITHUB_MANIFEST USER_SETUP_SCRIPT ENABLED_MANAGERS
 }
 
 is_macos() {
