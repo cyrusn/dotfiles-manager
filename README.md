@@ -17,6 +17,7 @@ Cross-platform (**macOS & Linux**, **`zsh` / `bash` / `fish`**) dotfiles and pac
 ### 1. Homebrew (macOS & Linuxbrew)
 ```sh
 brew tap cyrusn/tap
+brew trust cyrusn/tap
 brew install dfm
 dfm init
 ```
