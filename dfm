@@ -191,7 +191,128 @@ preview_action() {
     status|init)
       show_status
       ;;
+    schedule)
+      manage_schedule status
+      ;;
   esac
+}
+
+manage_schedule() {
+  local sub="${1:-}"
+  local self_bin
+  self_bin="$(command -v dfm 2>/dev/null || echo "$ROOT_DIR/dfm")"
+
+  if [ -z "$sub" ]; then
+    if command -v fzf >/dev/null 2>&1; then
+      sub="$(printf '%s\n' \
+        "weekly  - Schedule every Sunday at 10:00" \
+        "daily   - Schedule every day at 10:00" \
+        "off     - Disable scheduled updates" \
+        "status  - Show current schedule" \
+        "run     - Run scheduled update now" \
+        | fzf --disabled --height=30% --reverse --bind='j:down,k:up,q:abort,esc:abort' --prompt="dfm schedule> " \
+        | awk '{print $1}')" || return 0
+    else
+      sub="status"
+    fi
+  fi
+
+  if is_macos; then
+    local label="com.dfm.scheduled-update"
+    local plist="$HOME/Library/LaunchAgents/${label}.plist"
+    local log_file="$HOME/Library/Logs/dfm-update.log"
+    case "$sub" in
+      status)
+        if [ -f "$plist" ]; then
+          echo "Scheduled (launchd): $plist"
+          launchctl list "$label" 2>/dev/null || echo "(not currently loaded)"
+        else
+          echo "No dfm launchd schedule configured."
+        fi
+        ;;
+      weekly|daily)
+        mkdir -p "$HOME/Library/LaunchAgents" "$HOME/Library/Logs"
+        local weekday_xml=""
+        [ "$sub" = "weekly" ] && weekday_xml=$'        <key>Weekday</key>\n        <integer>0</integer>'
+        cat > "$plist" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>${label}</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>/bin/bash</string>
+        <string>${self_bin}</string>
+        <string>schedule</string>
+        <string>run</string>
+    </array>
+    <key>StartCalendarInterval</key>
+    <dict>
+${weekday_xml}
+        <key>Hour</key>
+        <integer>10</integer>
+        <key>Minute</key>
+        <integer>0</integer>
+    </dict>
+    <key>StandardOutPath</key>
+    <string>${log_file}</string>
+    <key>StandardErrorPath</key>
+    <string>${log_file}</string>
+</dict>
+</plist>
+EOF
+        launchctl unload "$plist" 2>/dev/null || true
+        launchctl load "$plist"
+        echo "Enabled $sub schedule (10:00) via $plist"
+        ;;
+      off)
+        if [ -f "$plist" ]; then
+          launchctl unload "$plist" 2>/dev/null || true
+          rm -f "$plist"
+          echo "Disabled and removed $plist"
+        else
+          echo "No schedule to remove."
+        fi
+        ;;
+      run)
+        bash "$ROOT_DIR/core/scheduled_update.sh"
+        ;;
+      *)
+        echo "Usage: dfm schedule [status|weekly|daily|off|run]" >&2
+        exit 1
+        ;;
+    esac
+  else
+    local tag="# dfm-scheduled-update"
+    local cur_cron
+    cur_cron="$(crontab -l 2>/dev/null || true)"
+    case "$sub" in
+      status)
+        printf '%s\n' "$cur_cron" | grep "$tag" || echo "No dfm cron schedule configured."
+        ;;
+      weekly)
+        { printf '%s\n' "$cur_cron" | grep -v "$tag" || true; echo "0 10 * * 0 /bin/bash \"$self_bin\" schedule run $tag"; } | crontab -
+        echo "Enabled weekly cron schedule (Sunday 10:00)."
+        ;;
+      daily)
+        { printf '%s\n' "$cur_cron" | grep -v "$tag" || true; echo "0 10 * * * /bin/bash \"$self_bin\" schedule run $tag"; } | crontab -
+        echo "Enabled daily cron schedule (10:00)."
+        ;;
+      off)
+        { printf '%s\n' "$cur_cron" | grep -v "$tag" || true; } | crontab -
+        echo "Disabled dfm cron schedule."
+        ;;
+      run)
+        bash "$ROOT_DIR/core/scheduled_update.sh"
+        ;;
+      *)
+        echo "Usage: dfm schedule [status|weekly|daily|off|run]" >&2
+        exit 1
+        ;;
+    esac
+  fi
 }
 
 interactive_menu() {
@@ -206,6 +327,7 @@ interactive_menu() {
       "restore   - Restore dotfiles symlinks, GitHub repos & saved apps" \
       "repos     - Clone / pull standalone GitHub config repos" \
       "snapshot  - Snapshot GitHub config repos to $SNAPSHOTS_DIR" \
+      "schedule  - Configure automatic updates (launchd on macOS / cron on Linux)" \
       "init      - Create default config files in $DFM_CONFIG_DIR" \
       "setup     - First-time machine bootstrap (Homebrew, deps, links & restore)" \
       "status    - Show current settings & manager status" \
@@ -226,6 +348,7 @@ interactive_menu() {
       restore)  restore_target all ;;
       repos)    bash "$ROOT_DIR/core/install_repos.sh" ;;
       snapshot) snapshot_github_repos ;;
+      schedule) manage_schedule "" ;;
       init)     init_config ;;
       setup)    bash "$ROOT_DIR/core/install.sh" ;;
       status)   show_status; printf "\nPress Enter to continue..."; read -r _ ;;
@@ -248,6 +371,8 @@ Commands:
                                  Restore dotfiles symlinks, GitHub repos & packages (default: all)
   repos                          Clone/update standalone GitHub config repos
   snapshot                       Snapshot GitHub config repos to SNAPSHOTS_DIR
+  schedule [status|weekly|daily|off|run]
+                                 Manage automatic scheduled updates
   status                         Show settings and package manager status
 EOF
 }
@@ -264,6 +389,7 @@ main() {
     restore)  restore_target "${2:-all}" ;;
     repos)    bash "$ROOT_DIR/core/install_repos.sh" ;;
     snapshot) snapshot_github_repos ;;
+    schedule) manage_schedule "${2:-}" ;;
     status)   show_status ;;
     _preview) preview_action "${2:-}" ;;
     -h|--help|help) usage ;;

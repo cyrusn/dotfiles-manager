@@ -55,4 +55,5 @@ dfm init
 | `dfm dump [mgr\|all]` | Export currently installed package lists to `APPS_DIR` (no upgrades) |
 | `dfm update [mgr\|all]` | Upgrade installed packages and refresh lists in `APPS_DIR` |
 | `dfm snapshot` | Mirror standalone GitHub repos (excluding `.git`) to `SNAPSHOTS_DIR` |
+| `dfm schedule [weekly\|daily\|off\|status\|run]` | Configure automatic scheduled updates (`launchd` on macOS, `cron` on Linux) |
 | `dfm status` | Show active settings and manager status |
