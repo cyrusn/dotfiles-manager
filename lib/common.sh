@@ -9,12 +9,12 @@ load_dfm_settings() {
   BACKUP_DIR="$SCRIPT_DIR/dotfiles"
   APPS_DIR="$SCRIPT_DIR/apps"
   SNAPSHOTS_DIR="$SCRIPT_DIR/repo_snapshots"
-  GITHUB_MANIFEST="$SCRIPT_DIR/github_repos.txt"
+  GITHUB_MANIFEST="$SCRIPT_DIR/config/github_repos.txt"
   ENABLED_MANAGERS="brew npm pip uv cargo vscode fisher tpm yazi"
 
-  if [ -f "$SCRIPT_DIR/settings.conf" ]; then
+  if [ -f "$SCRIPT_DIR/config/settings.conf" ]; then
     # shellcheck disable=SC1091
-    source "$SCRIPT_DIR/settings.conf"
+    source "$SCRIPT_DIR/config/settings.conf"
   fi
 
   export SCRIPT_DIR BACKUP_DIR APPS_DIR SNAPSHOTS_DIR GITHUB_MANIFEST ENABLED_MANAGERS

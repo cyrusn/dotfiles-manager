@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck disable=SC1091
 source "$SCRIPT_DIR/lib/common.sh"
 load_dfm_settings "$SCRIPT_DIR"
@@ -302,9 +302,11 @@ toggle_ui() {
       --no-multi \
       --height=80% \
       --reverse \
+      --preview="bash \"$SCRIPT_DIR/core/manage_backup.sh\" _preview {}" \
+      --preview-window="right:45%:wrap:hidden" \
       --expect=space,w,l,right,h,left \
-      --bind="load:pos($pos),j:down,k:up,ctrl-d:half-page-down,ctrl-u:half-page-up,ctrl-f:page-down,ctrl-b:page-up,g:first,G:last,enter:ignore,q:abort,esc:abort" \
-      --header="Pending: $pending_count | j/k: move | C-d/C-u: half-page | l/→: unfold/enter | h/←: fold/parent | Space: toggle | w: save | q: quit" \
+      --bind="load:pos($pos),j:down,k:up,ctrl-d:half-page-down,ctrl-u:half-page-up,ctrl-f:page-down,ctrl-b:page-up,g:first,G:last,p:toggle-preview,?:toggle-preview,enter:ignore,q:abort,esc:abort" \
+      --header="Pending: $pending_count | j/k: move | l/→: unfold | h/←: fold | Space: toggle | p: preview | w: save | q: quit" \
       --prompt="Backup Tree> ")" || break
 
     key="$(printf '%s\n' "$fzf_out" | sed -n '1p')"
@@ -380,6 +382,29 @@ toggle_ui() {
   done
 }
 
+preview_item() {
+  local raw="${1:-}"
+  local clean rel target
+  clean="$(printf '%s' "$raw" | sed $'s/\x1b\\[[0-9;]*m//g')"
+  rel="$(extract_rel_path "$clean")"
+  [ -z "$rel" ] && return 0
+
+  if [ -e "$DOTFILES_DIR/$rel" ]; then
+    target="$DOTFILES_DIR/$rel"
+    echo "Backup: $target"
+  else
+    target="$HOME/$rel"
+    echo "Local:  $target"
+  fi
+  [ -L "$HOME/$rel" ] && echo "Link:   ~/$rel -> $(readlink "$HOME/$rel")"
+  echo "----------------------------------------"
+  if [ -d "$target" ]; then
+    ls -la "$target" | head -n 35
+  elif [ -f "$target" ]; then
+    head -n 45 "$target"
+  fi
+}
+
 show_status() {
   local exp_tmp pend_tmp
   exp_tmp="$(mktemp)"
@@ -397,6 +422,9 @@ main() {
       ;;
     status)
       show_status
+      ;;
+    _preview)
+      preview_item "${2:-}"
       ;;
     *)
       echo "Usage: $(basename "$0") [toggle|status]"

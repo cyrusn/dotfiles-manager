@@ -1,10 +1,10 @@
 .DS_Store
 
 # Personal settings, dotfiles, snapshots, app lists, logs, and repo manifest (local/cloud-synced only, never GitHub)
-settings.conf
+config/settings.conf
+config/github_repos.txt
 dotfiles/
 repo_snapshots/
 apps/
 logs/
-github_repos.txt
 user_scripts/

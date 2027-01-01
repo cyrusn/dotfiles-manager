@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck disable=SC1091
 source "$SCRIPT_DIR/lib/common.sh"
 load_dfm_settings "$SCRIPT_DIR"
@@ -14,8 +14,8 @@ LOG_FILE="$SCRIPT_DIR/logs/update_$(date +%Y-%m-%d).log"
 {
   echo "=== Scheduled update started: $(date) ==="
 
-  bash "$SCRIPT_DIR/dfm.sh" update all || echo "Warning: some managers reported errors during update."
-  bash "$SCRIPT_DIR/dfm.sh" snapshot || echo "Warning: snapshot step reported errors."
+  bash "$SCRIPT_DIR/dfm" update all || echo "Warning: some managers reported errors during update."
+  bash "$SCRIPT_DIR/dfm" snapshot || echo "Warning: snapshot step reported errors."
 
   cd "$SCRIPT_DIR"
   if [ -n "$(git status --porcelain)" ]; then
