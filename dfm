@@ -13,7 +13,21 @@ ROOT_DIR="$(cd -P "$(dirname "$SOURCE")" && pwd)"
 # shellcheck disable=SC1091
 source "$ROOT_DIR/lib/common.sh"
 load_dfm_settings "$ROOT_DIR"
-ensure_brew_in_path
+
+get_version() {
+  local ver=""
+  if [ -f "$ROOT_DIR/VERSION" ]; then
+    ver="$(tr -d '[:space:]' < "$ROOT_DIR/VERSION")"
+  elif command -v git >/dev/null 2>&1 && [ -d "$ROOT_DIR/.git" ]; then
+    ver="$(git -C "$ROOT_DIR" describe --tags --abbrev=0 2>/dev/null || true)"
+    ver="${ver#v}"
+  fi
+  echo "${ver:-unknown}"
+}
+
+show_version() {
+  echo "dfm v$(get_version)"
+}
 
 resolve_manager_script() {
   local name="$1"
@@ -137,12 +151,24 @@ snapshot_github_repos() {
 }
 
 show_status() {
-  echo "=== Settings ==="
+  local settings_file="$DFM_CONFIG_DIR/settings.conf"
+  if [ ! -f "$settings_file" ] && [ -f "$SCRIPT_DIR/config/settings.conf" ]; then
+    settings_file="$SCRIPT_DIR/config/settings.conf (legacy fallback)"
+  elif [ ! -f "$settings_file" ]; then
+    settings_file="$settings_file (not created; using defaults)"
+  fi
+  local backup_note="" manifest_note=""
+  [ -d "$BACKUP_DIR" ] || backup_note=" (missing!)"
+  [ -f "$GITHUB_MANIFEST" ] || manifest_note=" (missing!)"
+
+  echo "=== Settings & Backup Paths ==="
+  echo "  SETTINGS_FILE:    $settings_file"
   echo "  DFM_CONFIG_DIR:   $DFM_CONFIG_DIR"
-  echo "  BACKUP_DIR:       $BACKUP_DIR"
+  echo "  BACKUP_DIR:       $BACKUP_DIR$backup_note"
   echo "  APPS_DIR:         $APPS_DIR"
   echo "  SNAPSHOTS_DIR:    $SNAPSHOTS_DIR"
-  echo "  GITHUB_MANIFEST:  $GITHUB_MANIFEST"
+  echo "  LOGS_DIR:         $LOGS_DIR"
+  echo "  GITHUB_MANIFEST:  $GITHUB_MANIFEST$manifest_note"
   echo "  ENABLED_MANAGERS: $ENABLED_MANAGERS"
   echo ""
   echo "=== Package Managers ==="
@@ -155,6 +181,14 @@ show_status() {
       printf "  %-10s missing\n" "$mgr"
     fi
   done
+
+  local broken_links
+  broken_links="$(find "$HOME" "$HOME/.config" -maxdepth 3 -type l ! -exec test -e {} \; -print 2>/dev/null | sort -u || true)"
+  if [ -n "$broken_links" ]; then
+    echo ""
+    echo "=== Broken Symlinks (Warning) ==="
+    printf '%s\n' "$broken_links" | sed 's/^/  /'
+  fi
 }
 
 describe_action() {
@@ -170,7 +204,7 @@ and ~/.config/ are backed up to:
 
 Controls:
   j/k, C-d/C-u  Move / scroll
-  l/→, h/←      Unfold inline + jump to child / fold or parent
+  l/→, h/←, BS  Unfold inline + jump to child / fold or parent
   Enter         Zoom into a folder
   Space         Toggle backup ([ON] / [*ON] / [Off] / [*Off])
   x             Queue delete ([*Del], confirmed on w)
@@ -241,12 +275,16 @@ EOF
       ;;
     schedule)
       cat <<EOF
-dfm schedule [weekly|daily|off|status|run] — Automatic Updates
+dfm schedule [weekly [day] [HH:MM]|daily [HH:MM]|off|status|run]
 
 Configures automatic scheduled updates (runs 'dfm update all'
 and 'dfm snapshot'):
   macOS: launchd (~/Library/LaunchAgents/com.dfm.scheduled-update.plist)
   Linux: crontab (# dfm-scheduled-update)
+
+Examples:
+  dfm schedule weekly mon 09:30
+  dfm schedule daily 21:00
 
 Current status:
 EOF
@@ -284,24 +322,111 @@ EOF
   esac
 }
 
+parse_weekday() {
+  local raw
+  raw="$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')"
+  case "$raw" in
+    0|7|sun|sunday)    echo 0 ;;
+    1|mon|monday)      echo 1 ;;
+    2|tue|tuesday)     echo 2 ;;
+    3|wed|wednesday)   echo 3 ;;
+    4|thu|thursday)    echo 4 ;;
+    5|fri|friday)      echo 5 ;;
+    6|sat|saturday)    echo 6 ;;
+    *) return 1 ;;
+  esac
+}
+
+weekday_name() {
+  case "$1" in
+    0) echo "Sunday" ;;
+    1) echo "Monday" ;;
+    2) echo "Tuesday" ;;
+    3) echo "Wednesday" ;;
+    4) echo "Thursday" ;;
+    5) echo "Friday" ;;
+    6) echo "Saturday" ;;
+  esac
+}
+
+parse_time() {
+  local raw="$1"
+  if [[ ! "$raw" =~ ^([0-9]{1,2}):([0-9]{2})$ ]]; then
+    return 1
+  fi
+  local h=$((10#${BASH_REMATCH[1]}))
+  local m=$((10#${BASH_REMATCH[2]}))
+  if [ "$h" -gt 23 ] || [ "$m" -gt 59 ]; then
+    return 1
+  fi
+  printf '%d %d\n' "$h" "$m"
+}
+
 manage_schedule() {
   local sub="${1:-}"
+  local arg1="${2:-}"
+  local arg2="${3:-}"
   local self_bin
   self_bin="$(command -v dfm 2>/dev/null || echo "$ROOT_DIR/dfm")"
 
   if [ -z "$sub" ]; then
     if command -v fzf >/dev/null 2>&1; then
       sub="$(printf '%s\n' \
-        "weekly  - Schedule every Sunday at 10:00" \
-        "daily   - Schedule every day at 10:00" \
+        "weekly  - Schedule weekly (default: Sunday 10:00)" \
+        "daily   - Schedule daily (default: 10:00)" \
         "off     - Disable scheduled updates" \
         "status  - Show current schedule" \
         "run     - Run scheduled update now" \
-        | fzf --disabled --height=30% --reverse --bind='j:down,k:up,q:abort,esc:abort' --prompt="dfm schedule> " \
+        | fzf --height=30% --reverse --bind='ctrl-j:down,ctrl-k:up,esc:abort' --prompt="dfm schedule> " \
         | awk '{print $1}')" || return 0
+      [ -z "$sub" ] && return 0
     else
       sub="status"
     fi
+  fi
+
+  local weekday="0" hour="10" minute="0"
+  if [ "$sub" = "weekly" ] || [ "$sub" = "daily" ]; then
+    local day_raw="" time_raw=""
+    if [ "$sub" = "weekly" ]; then
+      if [[ "$arg1" =~ ^[0-9]{1,2}:[0-9]{2}$ ]] && [ -z "$arg2" ]; then
+        time_raw="$arg1"
+      else
+        day_raw="$arg1"
+        time_raw="$arg2"
+      fi
+      if [ -z "$day_raw" ] && [ -z "$time_raw" ] && [ -t 0 ]; then
+        read -r -p "Day of week (sun..sat or 0-6) [sun]: " day_raw
+      fi
+      if [ -n "$day_raw" ]; then
+        if ! weekday="$(parse_weekday "$day_raw")"; then
+          echo "Error: invalid day '$day_raw'. Use sun..sat or 0-6." >&2
+          exit 1
+        fi
+      fi
+    else
+      time_raw="$arg1"
+    fi
+
+    if [ -z "$time_raw" ] && [ -t 0 ]; then
+      read -r -p "Time (24h HH:MM) [10:00]: " time_raw
+    fi
+    if [ -n "$time_raw" ]; then
+      local parsed_hm
+      if ! parsed_hm="$(parse_time "$time_raw")"; then
+        echo "Error: invalid time '$time_raw'. Use HH:MM (00:00-23:59)." >&2
+        exit 1
+      fi
+      read -r hour minute <<< "$parsed_hm"
+    fi
+  fi
+
+  local time_fmt sched_desc
+  time_fmt="$(printf '%02d:%02d' "$hour" "$minute")"
+  if [ "$sub" = "weekly" ]; then
+    sched_desc="$(weekday_name "$weekday") $time_fmt"
+  else
+    sched_desc="$time_fmt"
   fi
 
   if is_macos; then
@@ -320,7 +445,7 @@ manage_schedule() {
       weekly|daily)
         mkdir -p "$HOME/Library/LaunchAgents" "$HOME/Library/Logs"
         local weekday_xml=""
-        [ "$sub" = "weekly" ] && weekday_xml=$'        <key>Weekday</key>\n        <integer>0</integer>'
+        [ "$sub" = "weekly" ] && weekday_xml=$'        <key>Weekday</key>\n        <integer>'"${weekday}"'</integer>'
         cat > "$plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -339,9 +464,9 @@ manage_schedule() {
     <dict>
 ${weekday_xml}
         <key>Hour</key>
-        <integer>10</integer>
+        <integer>${hour}</integer>
         <key>Minute</key>
-        <integer>0</integer>
+        <integer>${minute}</integer>
     </dict>
     <key>StandardOutPath</key>
     <string>${log_file}</string>
@@ -352,7 +477,7 @@ ${weekday_xml}
 EOF
         launchctl unload "$plist" 2>/dev/null || true
         launchctl load "$plist"
-        echo "Enabled $sub schedule (10:00) via $plist"
+        echo "Enabled $sub schedule ($sched_desc) via $plist"
         ;;
       off)
         if [ -f "$plist" ]; then
@@ -367,7 +492,7 @@ EOF
         bash "$ROOT_DIR/core/scheduled_update.sh"
         ;;
       *)
-        echo "Usage: dfm schedule [status|weekly|daily|off|run]" >&2
+        echo "Usage: dfm schedule [status|weekly [day] [HH:MM]|daily [HH:MM]|off|run]" >&2
         exit 1
         ;;
     esac
@@ -380,12 +505,12 @@ EOF
         printf '%s\n' "$cur_cron" | grep "$tag" || echo "No dfm cron schedule configured."
         ;;
       weekly)
-        { printf '%s\n' "$cur_cron" | grep -v "$tag" || true; echo "0 10 * * 0 /bin/bash \"$self_bin\" schedule run $tag"; } | crontab -
-        echo "Enabled weekly cron schedule (Sunday 10:00)."
+        { printf '%s\n' "$cur_cron" | grep -v "$tag" || true; echo "${minute} ${hour} * * ${weekday} /bin/bash \"$self_bin\" schedule run $tag"; } | crontab -
+        echo "Enabled weekly cron schedule ($sched_desc)."
         ;;
       daily)
-        { printf '%s\n' "$cur_cron" | grep -v "$tag" || true; echo "0 10 * * * /bin/bash \"$self_bin\" schedule run $tag"; } | crontab -
-        echo "Enabled daily cron schedule (10:00)."
+        { printf '%s\n' "$cur_cron" | grep -v "$tag" || true; echo "${minute} ${hour} * * * /bin/bash \"$self_bin\" schedule run $tag"; } | crontab -
+        echo "Enabled daily cron schedule ($sched_desc)."
         ;;
       off)
         { printf '%s\n' "$cur_cron" | grep -v "$tag" || true; } | crontab -
@@ -395,52 +520,56 @@ EOF
         bash "$ROOT_DIR/core/scheduled_update.sh"
         ;;
       *)
-        echo "Usage: dfm schedule [status|weekly|daily|off|run]" >&2
+        echo "Usage: dfm schedule [status|weekly [day] [HH:MM]|daily [HH:MM]|off|run]" >&2
         exit 1
         ;;
     esac
   fi
 }
 
+run_menu_action() {
+  local choice="${1:-}"
+  case "$choice" in
+    tree)     bash "$ROOT_DIR/core/manage_backup.sh" ;;
+    dump)     run_managers dump all ;;
+    update)   run_managers update all ;;
+    restore)  restore_target all ;;
+    repos)    bash "$ROOT_DIR/core/install_repos.sh" ;;
+    snapshot) snapshot_github_repos ;;
+    schedule) manage_schedule "" ;;
+    init)     init_config ;;
+    setup)    bash "$ROOT_DIR/core/install.sh" ;;
+    status)   show_status; printf "\nPress Enter to continue..."; read -r _ ;;
+  esac
+}
+
 interactive_menu() {
   require_cmd_hint fzf || exit 1
+  local ver cfg_path bkp_path
+  ver="$(get_version)"
+  cfg_path="${DFM_CONFIG_DIR/#$HOME/~}/settings.conf"
+  bkp_path="${BACKUP_DIR/#$HOME/~}"
 
-  while true; do
-    local choice
-    choice="$(printf '%s\n' \
-      "tree      - Manage dotfiles & folders tree (Sync folder)" \
-      "dump      - Dump all enabled app/package lists to $APPS_DIR" \
-      "update    - Upgrade all enabled apps & dump lists" \
-      "restore   - Restore dotfiles symlinks, GitHub repos & saved apps" \
-      "repos     - Clone / pull standalone GitHub config repos" \
-      "snapshot  - Snapshot GitHub config repos to $SNAPSHOTS_DIR" \
-      "schedule  - Configure automatic updates (launchd on macOS / cron on Linux)" \
-      "init      - Create default config files in $DFM_CONFIG_DIR" \
-      "setup     - First-time machine bootstrap (Homebrew, deps, links & restore)" \
-      "status    - Show current settings & manager status" \
-      | fzf --disabled --height=70% --reverse \
-          --preview="bash \"$ROOT_DIR/dfm\" _describe {1}" \
-          --preview-window="right:58%:wrap:hidden" \
-          --bind='j:down,k:up,?:toggle-preview,p:toggle-preview,q:abort,esc:abort' \
-          --header="j/k: move | ?: description | Enter: run | q: quit" \
-          --prompt="dfm> " \
-      | awk '{print $1}')" || break
-
-    [ -z "$choice" ] && break
-
-    case "$choice" in
-      tree)     bash "$ROOT_DIR/core/manage_backup.sh" ;;
-      dump)     run_managers dump all ;;
-      update)   run_managers update all ;;
-      restore)  restore_target all ;;
-      repos)    bash "$ROOT_DIR/core/install_repos.sh" ;;
-      snapshot) snapshot_github_repos ;;
-      schedule) manage_schedule "" ;;
-      init)     init_config ;;
-      setup)    bash "$ROOT_DIR/core/install.sh" ;;
-      status)   show_status; printf "\nPress Enter to continue..."; read -r _ ;;
-    esac
-  done
+  printf '%s\n' \
+    "tree      - Manage dotfiles & folders tree (Sync folder)" \
+    "dump      - Dump all enabled app/package lists to $APPS_DIR" \
+    "update    - Upgrade all enabled apps & dump lists" \
+    "restore   - Restore dotfiles symlinks, GitHub repos & saved apps" \
+    "repos     - Clone / pull standalone GitHub config repos" \
+    "snapshot  - Snapshot GitHub config repos to $SNAPSHOTS_DIR" \
+    "schedule  - Configure automatic updates (launchd on macOS / cron on Linux)" \
+    "init      - Create default config files in $DFM_CONFIG_DIR" \
+    "setup     - First-time machine bootstrap (Homebrew, deps, links & restore)" \
+    "status    - Show current settings & manager status" \
+    | fzf --height=70% --reverse \
+        --preview="bash \"$ROOT_DIR/dfm\" _describe {1}" \
+        --preview-window="right:58%:wrap:hidden" \
+        --bind="ctrl-j:down,ctrl-k:up,?:toggle-preview,ctrl-/:toggle-preview,esc:abort,enter:execute(bash \"$ROOT_DIR/dfm\" _run {1})" \
+        --header="dfm v${ver}
+Config: ${cfg_path}
+Backup: ${bkp_path}
+Type to filter | ↑/↓ C-j/C-k: move | ?: description | Enter: run | Esc: quit" \
+        --prompt="dfm> " >/dev/null || true
 }
 
 usage() {
@@ -458,16 +587,26 @@ Commands:
                                  Restore dotfiles symlinks, GitHub repos & packages (default: all)
   repos                          Clone/update standalone GitHub config repos
   snapshot                       Snapshot GitHub config repos to SNAPSHOTS_DIR
-  schedule [status|weekly|daily|off|run]
+  schedule [status|weekly [day] [HH:MM]|daily [HH:MM]|off|run]
                                  Manage automatic scheduled updates
   status                         Show settings and package manager status
+  -v, --version                  Show dfm version
 EOF
 }
 
 main() {
   local cmd="${1:-}"
   case "$cmd" in
+    _describe) describe_action "${2:-}"; return 0 ;;
+    -v|--version|version) show_version; return 0 ;;
+    -h|--help|help) usage; return 0 ;;
+  esac
+
+  ensure_brew_in_path
+
+  case "$cmd" in
     "")       interactive_menu ;;
+    _run)     run_menu_action "${2:-}" ;;
     init)     init_config ;;
     setup)    bash "$ROOT_DIR/core/install.sh" ;;
     tree)     bash "$ROOT_DIR/core/manage_backup.sh" "${2:-}" ;;
@@ -476,10 +615,8 @@ main() {
     restore)  restore_target "${2:-all}" ;;
     repos)    bash "$ROOT_DIR/core/install_repos.sh" ;;
     snapshot) snapshot_github_repos ;;
-    schedule) manage_schedule "${2:-}" ;;
+    schedule) shift; manage_schedule "$@" ;;
     status)   show_status ;;
-    _describe) describe_action "${2:-}" ;;
-    -h|--help|help) usage ;;
     *)        echo "Unknown command: $cmd" >&2; usage; exit 1 ;;
   esac
 }

@@ -6,7 +6,10 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$SCRIPT_DIR/lib/common.sh"
 load_dfm_settings "$SCRIPT_DIR"
 
-[ -f "$GITHUB_MANIFEST" ] || exit 0
+if [ ! -f "$GITHUB_MANIFEST" ]; then
+  echo "Warning: GITHUB_MANIFEST not found ($GITHUB_MANIFEST); skipping repos." >&2
+  exit 0
+fi
 
 while IFS= read -r line || [ -n "$line" ]; do
   [[ -z "$line" || "$line" =~ ^[[:space:]]*# ]] && continue

@@ -5,9 +5,9 @@ Cross-platform (**macOS & Linux**, **`zsh` / `bash` / `fish`**) dotfiles and pac
 ## Features
 - **Clean Separation:** `dfm` code lives separately from your personal configs (`~/.config/dfm/`) and your synced backup folder (`BACKUP_DIR`).
 - **Instant `curses` Dotfiles Tree (`dfm tree`):**
-  - Vim navigation (`j`/`k`, `Ctrl-d`/`Ctrl-u`, `g`/`G`), inline tree (`l`/`h`), folder zoom (`Enter`), `Space` toggle (`[ON]`/`[*ON]`/`[Off]`/`[*Off]`), `x` delete (`[*Del]`), `s` file sizes, `p` preview, and `i` filter mode.
+  - Vim navigation (`j`/`k`, `Ctrl-d`/`Ctrl-u`, `g`/`G`), inline tree (`l`/`h`/`Backspace`), folder zoom (`Enter`), `Space` toggle (`[ON]`/`[*ON]`/`[Off]`/`[*Off]`), `x` delete (`[*Del]`), `s` file sizes, `p` preview, and `i` filter mode.
 - **Modular Package Managers (`managers/*.sh`):**
-  - Stores **only installation lists** in `APPS_DIR` (never binaries) for `brew`, `npm`, `pip`, `uv`, `cargo`, `vscode`, `fisher`, `tpm`, and `yazi`.
+  - Stores **only installation lists** in `APPS_DIR` (never binaries) for `brew`, `npm`, `pip`, `uv`, `cargo`, `vscode`, `tpm`, and `yazi`.
   - Add custom managers in `~/.config/dfm/managers/<name>.sh` (see `managers/example.sh.template`).
 - **Standalone GitHub Config Repos (`~/.config/dfm/github_repos.txt`):**
   - Keep modular configs (e.g. `nvim`) in their own GitHub repos while snapshotting unpushed edits into `SNAPSHOTS_DIR`.
@@ -56,5 +56,6 @@ dfm init
 | `dfm dump [mgr\|all]` | Export currently installed package lists to `APPS_DIR` (no upgrades) |
 | `dfm update [mgr\|all]` | Upgrade installed packages and refresh lists in `APPS_DIR` |
 | `dfm snapshot` | Mirror standalone GitHub repos (excluding `.git`) to `SNAPSHOTS_DIR` |
-| `dfm schedule [weekly\|daily\|off\|status\|run]` | Configure automatic scheduled updates (`launchd` on macOS, `cron` on Linux) |
+| `dfm schedule [weekly [day] [HH:MM]\|daily [HH:MM]\|off\|status\|run]` | Configure automatic scheduled updates (`launchd` on macOS, `cron` on Linux) |
 | `dfm status` | Show active settings and manager status |
+| `dfm --version` | Show current `dfm` version |

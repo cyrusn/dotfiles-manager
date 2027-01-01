@@ -194,6 +194,13 @@ def get_preview_lines(home, dotfiles_dir, github_repos, row):
     return lines
 
 
+def save_pending(pending_out_path, pending):
+    """Write pending state transitions to the output file for manage_backup.sh."""
+    with open(pending_out_path, "w", encoding="utf-8") as f:
+        for rel, st in pending.items():
+            f.write(f"{st}|{rel}\n")
+
+
 def run_tui(stdscr, home, dotfiles_dir, github_repos, pending_out_path):
     curses.curs_set(0)
     curses.start_color()
@@ -225,6 +232,7 @@ def run_tui(stdscr, home, dotfiles_dir, github_repos, pending_out_path):
     show_size = True
     show_preview = False
     filter_mode = False
+    confirm_quit = False
     query = ""
     cursor = 0
     scroll = 0
@@ -298,22 +306,36 @@ def run_tui(stdscr, home, dotfiles_dir, github_repos, pending_out_path):
                     stdscr.addnstr(idx + 1, px + 1, preview_cache[1][idx], pw)
 
         # Footer / Filter bar (2 lines for complete key hints)
-        if filter_mode:
+        if confirm_quit:
+            ftr1 = f" Unsaved changes ({len(pending)} pending). Quit without saving? (y/N)"
+            ftr2 = " y: quit without saving | w: save & exit | any other key: cancel"
+            stdscr.addnstr(h - 2, 0, ftr1.ljust(w), w - 1, curses.A_REVERSE)
+            stdscr.addnstr(h - 1, 0, ftr2, w - 1, styles["tree"])
+        elif filter_mode:
             ftr1 = f" Filter> {query}_   (Enter: keep filter, Esc: clear)"
             ftr2 = " Type to filter paths..."
             stdscr.addnstr(h - 2, 0, ftr1.ljust(w), w - 1, curses.A_REVERSE)
             stdscr.addnstr(h - 1, 0, ftr2, w - 1, styles["tree"])
         else:
             if query:
-                ftr1 = f" Filtered: '{query}' (c: clear, i: edit) | j/k C-d/C-u g/G | l/→: open | h/←: fold/up | Enter: zoom"
+                ftr1 = f" Filtered: '{query}' (c: clear, i: edit) | j/k C-d/C-u g/G | l/→: open | h/←/BS: fold/up | Enter: zoom"
             else:
-                ftr1 = " j/k: move | C-d/C-u: half-pg | C-f/C-b: page | g/G: top/end | l/→: open | h/←: fold/up | Enter: zoom"
+                ftr1 = " j/k: move | C-d/C-u: half-pg | C-f/C-b: page | g/G: top/end | l/→: open | h/←/BS: fold/up | Enter: zoom"
             ftr2 = " Space: toggle | x: del | s: size | p: preview | i: filter | c: clear | w: save | q: quit"
             stdscr.addnstr(h - 2, 0, ftr1, w - 1, styles["tree"])
             stdscr.addnstr(h - 1, 0, ftr2, w - 1, styles["tree"])
 
         stdscr.refresh()
         ch = stdscr.get_wch()
+
+        if confirm_quit:
+            if ch in ("y", "Y"):
+                return False
+            elif ch == "w":
+                save_pending(pending_out_path, pending)
+                return True
+            confirm_quit = False
+            continue
 
         if filter_mode:
             if ch in ("\n", "\r", curses.KEY_ENTER):
@@ -330,11 +352,12 @@ def run_tui(stdscr, home, dotfiles_dir, github_repos, pending_out_path):
             continue
 
         if ch in ("q", "\x1b"):
+            if pending:
+                confirm_quit = True
+                continue
             return False
         elif ch == "w":
-            with open(pending_out_path, "w", encoding="utf-8") as f:
-                for rel, st in pending.items():
-                    f.write(f"{st}|{rel}\n")
+            save_pending(pending_out_path, pending)
             return True
         elif ch in ("j", curses.KEY_DOWN):
             if rows:
@@ -391,7 +414,7 @@ def run_tui(stdscr, home, dotfiles_dir, github_repos, pending_out_path):
                     if nr["rel"] == r["rel"] and i + 1 < len(new_rows):
                         cursor = i + 1
                         break
-        elif ch in ("h", curses.KEY_LEFT):
+        elif ch in ("h", curses.KEY_LEFT, curses.KEY_BACKSPACE, "\x7f", "\b"):
             if rows:
                 rel = rows[cursor]["rel"]
                 if rel in expanded:

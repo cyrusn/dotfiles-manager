@@ -14,7 +14,7 @@ load_dfm_settings() {
   LOGS_DIR="$DFM_DATA_DIR/logs"
   GITHUB_MANIFEST="$DFM_CONFIG_DIR/github_repos.txt"
   USER_SETUP_SCRIPT="$DFM_CONFIG_DIR/setup.sh"
-  ENABLED_MANAGERS="brew npm pip uv cargo vscode fisher tpm yazi"
+  ENABLED_MANAGERS="brew npm pip uv cargo vscode tpm yazi"
 
   if [ -f "$DFM_CONFIG_DIR/settings.conf" ]; then
     # shellcheck disable=SC1091
@@ -34,11 +34,11 @@ is_macos() {
 
 ensure_brew_in_path() {
   if [ -x /opt/homebrew/bin/brew ]; then
-    eval "$(/opt/homebrew/bin/brew shellenv)"
+    eval "$(/opt/homebrew/bin/brew shellenv bash)"
   elif [ -x /usr/local/bin/brew ]; then
-    eval "$(/usr/local/bin/brew shellenv)"
+    eval "$(/usr/local/bin/brew shellenv bash)"
   elif [ -x /home/linuxbrew/.linuxbrew/bin/brew ]; then
-    eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
+    eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv bash)"
   fi
 }
 
