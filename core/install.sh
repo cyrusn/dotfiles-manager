@@ -7,6 +7,8 @@ source "$SCRIPT_DIR/lib/common.sh"
 load_dfm_settings "$SCRIPT_DIR"
 
 main() {
+  local backup_path="${1:-}"
+
   if is_macos; then
     sudo -v || true
     if ! command -v brew >/dev/null 2>&1; then
@@ -15,17 +17,21 @@ main() {
     fi
     ensure_brew_in_path
 
-    for dep in stow fzf jq; do
+    for dep in stow jq; do
       command -v "$dep" >/dev/null 2>&1 || brew install "$dep"
     done
   else
-    for dep in stow fzf python3; do
+    for dep in stow python3; do
       require_cmd_hint "$dep" || exit 1
     done
   fi
 
-  # Ensure user config exists in ~/.config/dfm/
-  bash "$SCRIPT_DIR/dfm" init
+  # Configure or initialize backup path in ~/.config/dfm/settings.conf
+  if [ -n "$backup_path" ]; then
+    bash "$SCRIPT_DIR/dfm" config "$backup_path"
+  else
+    bash "$SCRIPT_DIR/dfm" init
+  fi
 
   # Link dfm CLI into ~/.local/bin/dfm when not already installed via Homebrew
   if ! command -v dfm >/dev/null 2>&1; then

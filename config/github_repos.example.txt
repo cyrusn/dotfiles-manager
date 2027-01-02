@@ -1,3 +1,7 @@
-# Standalone GitHub config repositories (copy to github_repos.txt)
+# Standalone GitHub config repositories
+# Stored in <BACKUP_ROOT>/github_repos.txt so it syncs with your backup folder.
+# Managed via `dfm repos` (or edit manually).
 # Format: <path_relative_to_HOME> <git_repo_url>
-# .config/nvim git@github.com:username/nvim.git
+# Examples:
+#   .config/nvim https://github.com/username/nvim
+#   .vim         git@github.com:username/vim.git

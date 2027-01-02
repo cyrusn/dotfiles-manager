@@ -106,8 +106,20 @@ def build_rows(home, dotfiles_dir, github_repos, root_dir, expanded, pending, sh
             df_path = os.path.join(dotfiles_dir, rel)
             hm_path = os.path.join(home, rel)
 
+            is_git_repo = (
+                not os.path.lexists(df_path)
+                and os.path.isdir(hm_path)
+                and os.path.exists(os.path.join(hm_path, ".git"))
+            )
+
             if rel == ".config":
                 badge, style = "[Dir] ", "dir"
+            elif is_git_repo:
+                pend = pending.get(rel)
+                if pend == "DEL":
+                    badge, style = "[*Del]", "pend_del"
+                else:
+                    badge, style = "[Git] ", "git"
             else:
                 cur = "ON" if os.path.lexists(df_path) else "OFF"
                 pend = pending.get(rel)
@@ -146,6 +158,7 @@ def build_rows(home, dotfiles_dir, github_repos, root_dir, expanded, pending, sh
                 "suffix": suffix,
                 "size": size_str,
                 "is_dir": is_dir,
+                "is_git": is_git_repo,
             })
 
             if is_dir and rel in expanded:
@@ -222,6 +235,7 @@ def run_tui(stdscr, home, dotfiles_dir, github_repos, pending_out_path):
         "pend_off": curses.color_pair(4) | italic,
         "pend_del": curses.color_pair(5) | italic,
         "dir": curses.color_pair(6) | curses.A_BOLD,
+        "git": curses.color_pair(4) | curses.A_BOLD,
         "tree": curses.color_pair(2) | curses.A_DIM,
     }
 
@@ -234,6 +248,7 @@ def run_tui(stdscr, home, dotfiles_dir, github_repos, pending_out_path):
     filter_mode = False
     confirm_quit = False
     query = ""
+    notice = ""
     cursor = 0
     scroll = 0
     preview_cache = ("", [])
@@ -317,16 +332,21 @@ def run_tui(stdscr, home, dotfiles_dir, github_repos, pending_out_path):
             stdscr.addnstr(h - 2, 0, ftr1.ljust(w), w - 1, curses.A_REVERSE)
             stdscr.addnstr(h - 1, 0, ftr2, w - 1, styles["tree"])
         else:
-            if query:
+            if notice:
+                ftr1 = f" {notice}"
+                stdscr.addnstr(h - 2, 0, ftr1.ljust(w), w - 1, styles["git"])
+            elif query:
                 ftr1 = f" Filtered: '{query}' (c: clear, i: edit) | j/k C-d/C-u g/G | l/→: open | h/←/BS: fold/up | Enter: zoom"
+                stdscr.addnstr(h - 2, 0, ftr1, w - 1, styles["tree"])
             else:
                 ftr1 = " j/k: move | C-d/C-u: half-pg | C-f/C-b: page | g/G: top/end | l/→: open | h/←/BS: fold/up | Enter: zoom"
+                stdscr.addnstr(h - 2, 0, ftr1, w - 1, styles["tree"])
             ftr2 = " Space: toggle | x: del | s: size | p: preview | i: filter | c: clear | w: save | q: quit"
-            stdscr.addnstr(h - 2, 0, ftr1, w - 1, styles["tree"])
             stdscr.addnstr(h - 1, 0, ftr2, w - 1, styles["tree"])
 
         stdscr.refresh()
         ch = stdscr.get_wch()
+        notice = ""
 
         if confirm_quit:
             if ch in ("y", "Y"):
@@ -388,8 +408,11 @@ def run_tui(stdscr, home, dotfiles_dir, github_repos, pending_out_path):
         elif ch == "c":
             query = ""
         elif ch == " " and rows:
-            rel = rows[cursor]["rel"]
-            if rel != ".config":
+            cur_row = rows[cursor]
+            rel = cur_row["rel"]
+            if cur_row.get("is_git"):
+                notice = f"Git repo (~/{rel}): use 'dfm repos add ~/{rel}' instead of stowing .git"
+            elif rel != ".config":
                 if rel in pending:
                     del pending[rel]
                 else:
@@ -450,10 +473,18 @@ def print_status(home, dotfiles_dir, github_repos):
     BRIGHT_BLUE = "\033[96m"
     LIGHT_GRAY = "\033[37m"
     DIR_BLUE = "\033[94m"
+    GIT_YELLOW = "\033[33m"
     RESET = "\033[0m"
     rows = build_rows(home, dotfiles_dir, github_repos, "", set(), {}, True, {})
     for r in rows:
-        color = DIR_BLUE if r["style"] == "dir" else (BRIGHT_BLUE if r["style"] == "on" else LIGHT_GRAY)
+        if r["style"] == "dir":
+            color = DIR_BLUE
+        elif r["style"] == "git":
+            color = GIT_YELLOW
+        elif r["style"] == "on":
+            color = BRIGHT_BLUE
+        else:
+            color = LIGHT_GRAY
         print(f"{color}{r['badge']} {r['icon']}~/{r['rel']}{r['suffix']}{r['size']}{RESET}")
 
 

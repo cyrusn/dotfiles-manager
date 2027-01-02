@@ -31,14 +31,161 @@ show_version() {
 
 resolve_manager_script() {
   local name="$1"
-  if [ -f "$DFM_CONFIG_DIR/managers/${name}.sh" ]; then
+  if [ -f "$BACKUP_ROOT/managers/${name}.sh" ]; then
+    echo "$BACKUP_ROOT/managers/${name}.sh"
+  elif [ -f "$DFM_CONFIG_DIR/managers/${name}.sh" ]; then
     echo "$DFM_CONFIG_DIR/managers/${name}.sh"
   elif [ -f "$ROOT_DIR/managers/${name}.sh" ]; then
     echo "$ROOT_DIR/managers/${name}.sh"
   fi
 }
 
+normalize_backup_path() {
+  local p="$1"
+  if [ "$p" = "~" ]; then
+    p="$HOME"
+  elif [[ "$p" == "~/"* ]]; then
+    p="$HOME/${p:2}"
+  fi
+  if [[ "$p" != /* ]]; then
+    p="$PWD/$p"
+  fi
+  if command -v python3 >/dev/null 2>&1; then
+    python3 -c 'import os, sys; print(os.path.abspath(sys.argv[1]))' "$p"
+  else
+    while [ "$p" != "/" ] && [[ "$p" == */ ]]; do
+      p="${p%/}"
+    done
+    printf '%s\n' "$p"
+  fi
+}
+
+format_settings_path() {
+  local p="$1"
+  local home_prefix="${HOME%/}/"
+  if [[ "$p" == "$home_prefix"* ]]; then
+    local rel="${p#"$home_prefix"}"
+    local escaped
+    escaped="$(printf '%s' "$rel" | sed 's/\\/\\\\/g; s/"/\\"/g; s/\$/\\$/g; s/`/\\`/g')"
+    printf '$HOME/%s\n' "$escaped"
+  else
+    local escaped
+    escaped="$(printf '%s' "$p" | sed 's/\\/\\\\/g; s/"/\\"/g; s/\$/\\$/g; s/`/\\`/g')"
+    printf '%s\n' "$escaped"
+  fi
+}
+
+write_settings_conf() {
+  local resolved="$1"
+  local formatted
+  formatted="$(format_settings_path "$resolved")"
+  mkdir -p "$DFM_CONFIG_DIR"
+  cat > "$DFM_CONFIG_DIR/settings.conf" <<'EOF'
+# dotfiles-manager (dfm) user settings
+# Lives in ~/.config/dfm/settings.conf (managed by `dfm config`).
+
+# Root directory where all backups and synced configs are stored:
+#   dotfiles/         - Backed-up dotfiles & folders (GNU Stow root)
+#   apps/             - Exported package lists (Brewfile, npm.txt, etc.)
+#   repo_snapshots/   - Snapshots of standalone GitHub config repos
+#   logs/             - Scheduled update logs
+#   github_repos.txt  - Manifest of standalone GitHub config repos
+#   setup.sh          - Optional personal setup script run after `dfm restore all`
+#   managers/         - Optional custom package manager scripts
+EOF
+  printf 'BACKUP_ROOT="%s"\n' "$formatted" >> "$DFM_CONFIG_DIR/settings.conf"
+}
+
+ensure_backup_layout() {
+  local root_path="$1"
+  mkdir -p "$root_path"
+  if [ ! -f "$root_path/github_repos.txt" ]; then
+    cp "$ROOT_DIR/config/github_repos.example.txt" "$root_path/github_repos.txt"
+    echo "Created $root_path/github_repos.txt"
+  else
+    echo "Exists:  $root_path/github_repos.txt"
+  fi
+}
+
+configure_backup_path() {
+  if [ "$#" -gt 1 ]; then
+    echo "Usage: dfm config [backup_path]" >&2
+    exit 1
+  fi
+
+  local old_backup_dir="$BACKUP_DIR"
+  local raw_path="${1:-}"
+
+  if [ -z "$raw_path" ]; then
+    if [ -t 0 ]; then
+      echo "Config file:         $DFM_CONFIG_DIR/settings.conf"
+      echo "Current backup path: $BACKUP_ROOT"
+      echo "Usage: dfm config <path>"
+    else
+      echo "$BACKUP_ROOT"
+    fi
+    return 0
+  fi
+
+  case "$raw_path" in
+    *$'\n'*)
+      echo "Error: backup path cannot contain newlines." >&2
+      exit 1
+      ;;
+  esac
+
+  local resolved
+  resolved="$(normalize_backup_path "$raw_path")"
+
+  if [ -z "$resolved" ] || [ "$resolved" = "/" ] || [ "$resolved" = "${HOME%/}" ]; then
+    echo "Error: backup path must be a dedicated directory (not '/' or '$HOME')." >&2
+    exit 1
+  fi
+  if [ -e "$resolved" ] && [ ! -d "$resolved" ]; then
+    echo "Error: '$resolved' exists and is not a directory." >&2
+    exit 1
+  fi
+
+  write_settings_conf "$resolved"
+  echo "Saved backup path to $DFM_CONFIG_DIR/settings.conf"
+  ensure_backup_layout "$resolved"
+
+  load_dfm_settings "$ROOT_DIR"
+  echo "  BACKUP_ROOT:     $BACKUP_ROOT"
+  echo "  dotfiles:        $BACKUP_DIR"
+  echo "  apps:            $APPS_DIR"
+  echo "  repo_snapshots:  $SNAPSHOTS_DIR"
+  echo "  logs:            $LOGS_DIR"
+  echo "  github_repos:    $GITHUB_MANIFEST"
+
+  if [ -f "$DFM_CONFIG_DIR/github_repos.txt" ] && [ "$GITHUB_MANIFEST" != "$DFM_CONFIG_DIR/github_repos.txt" ]; then
+    echo "Note: legacy $DFM_CONFIG_DIR/github_repos.txt still exists; dfm now uses $GITHUB_MANIFEST."
+  fi
+
+  if command -v python3 >/dev/null 2>&1 && [ -f "$ROOT_DIR/core/symlinks.py" ]; then
+    if [ "$old_backup_dir" != "$BACKUP_DIR" ]; then
+      python3 "$ROOT_DIR/core/symlinks.py" fix --old-backup "$old_backup_dir" --quiet-ok || true
+    else
+      python3 "$ROOT_DIR/core/symlinks.py" fix --quiet-ok || true
+    fi
+  fi
+}
+
+fix_symlinks() {
+  require_cmd_hint python3 || exit 1
+  python3 "$ROOT_DIR/core/symlinks.py" fix "$@"
+}
+
 init_config() {
+  if [ "$#" -gt 1 ]; then
+    echo "Usage: dfm init [backup_path]" >&2
+    exit 1
+  fi
+  if [ -n "${1:-}" ]; then
+    configure_backup_path "$1"
+    return $?
+  fi
+
   mkdir -p "$DFM_CONFIG_DIR"
   if [ ! -f "$DFM_CONFIG_DIR/settings.conf" ]; then
     cp "$ROOT_DIR/config/settings.example.conf" "$DFM_CONFIG_DIR/settings.conf"
@@ -46,12 +193,8 @@ init_config() {
   else
     echo "Exists:  $DFM_CONFIG_DIR/settings.conf"
   fi
-  if [ ! -f "$DFM_CONFIG_DIR/github_repos.txt" ]; then
-    cp "$ROOT_DIR/config/github_repos.example.txt" "$DFM_CONFIG_DIR/github_repos.txt"
-    echo "Created $DFM_CONFIG_DIR/github_repos.txt"
-  else
-    echo "Exists:  $DFM_CONFIG_DIR/github_repos.txt"
-  fi
+  load_dfm_settings "$ROOT_DIR"
+  ensure_backup_layout "$BACKUP_ROOT"
 }
 
 run_managers() {
@@ -89,7 +232,7 @@ run_managers() {
 restore_target() {
   local target="${1:-all}"
   case "$target" in
-    dotfiles)
+    dotfiles|symlink|symlinks)
       echo ">>> Restoring dotfiles symlinks ($BACKUP_DIR -> ~)..."
       bash "$ROOT_DIR/core/install_dotfiles.sh"
       ;;
@@ -150,6 +293,20 @@ snapshot_github_repos() {
   done < "$GITHUB_MANIFEST"
 }
 
+manage_repos() {
+  if [ "${1:-}" = "snapshot" ]; then
+    snapshot_github_repos
+    return $?
+  fi
+  if command -v python3 >/dev/null 2>&1 && [ -f "$ROOT_DIR/core/repos.py" ]; then
+    python3 "$ROOT_DIR/core/repos.py" "$@"
+  elif [ "$#" -eq 0 ] || [ "${1:-}" = "sync" ]; then
+    bash "$ROOT_DIR/core/install_repos.sh"
+  else
+    require_cmd_hint python3 || exit 1
+  fi
+}
+
 show_status() {
   local settings_file="$DFM_CONFIG_DIR/settings.conf"
   if [ ! -f "$settings_file" ] && [ -f "$SCRIPT_DIR/config/settings.conf" ]; then
@@ -157,13 +314,15 @@ show_status() {
   elif [ ! -f "$settings_file" ]; then
     settings_file="$settings_file (not created; using defaults)"
   fi
-  local backup_note="" manifest_note=""
+  local root_note="" backup_note="" manifest_note=""
+  [ -d "$BACKUP_ROOT" ] || root_note=" (missing!)"
   [ -d "$BACKUP_DIR" ] || backup_note=" (missing!)"
   [ -f "$GITHUB_MANIFEST" ] || manifest_note=" (missing!)"
 
   echo "=== Settings & Backup Paths ==="
   echo "  SETTINGS_FILE:    $settings_file"
   echo "  DFM_CONFIG_DIR:   $DFM_CONFIG_DIR"
+  echo "  BACKUP_ROOT:      $BACKUP_ROOT$root_note"
   echo "  BACKUP_DIR:       $BACKUP_DIR$backup_note"
   echo "  APPS_DIR:         $APPS_DIR"
   echo "  SNAPSHOTS_DIR:    $SNAPSHOTS_DIR"
@@ -182,144 +341,23 @@ show_status() {
     fi
   done
 
-  local broken_links
-  broken_links="$(find "$HOME" "$HOME/.config" -maxdepth 3 -type l ! -exec test -e {} \; -print 2>/dev/null | sort -u || true)"
-  if [ -n "$broken_links" ]; then
+  if command -v python3 >/dev/null 2>&1 && [ -f "$ROOT_DIR/core/repos.py" ]; then
     echo ""
-    echo "=== Broken Symlinks (Warning) ==="
-    printf '%s\n' "$broken_links" | sed 's/^/  /'
+    echo "=== Standalone GitHub Repos ==="
+    python3 "$ROOT_DIR/core/repos.py" list --compact
   fi
-}
 
-describe_action() {
-  local action="${1:-}"
-  case "$action" in
-    tree)
-      cat <<EOF
-dfm tree — Interactive Dotfiles & Folders Manager
-
-Opens a fast curses TUI to manage which files and folders in ~/
-and ~/.config/ are backed up to:
-  $BACKUP_DIR
-
-Controls:
-  j/k, C-d/C-u  Move / scroll
-  l/→, h/←, BS  Unfold inline + jump to child / fold or parent
-  Enter         Zoom into a folder
-  Space         Toggle backup ([ON] / [*ON] / [Off] / [*Off])
-  x             Queue delete ([*Del], confirmed on w)
-  s             Toggle file sizes
-  i / /         Filter paths (Enter to keep, c to clear)
-  p / ?         Toggle preview pane
-  w / q         Save changes / Quit without saving
-EOF
-      ;;
-    dump)
-      cat <<EOF
-dfm dump [mgr|all] — Export Installed Package Lists
-
-Exports lists of currently installed packages (without upgrading)
-for all enabled managers:
-  $ENABLED_MANAGERS
-
-Saved lists in $APPS_DIR:
-EOF
-      ls -lh "$APPS_DIR" 2>/dev/null || echo "  (none yet)"
-      ;;
-    update)
-      cat <<EOF
-dfm update [mgr|all] — Upgrade Packages & Refresh Lists
-
-Upgrades installed packages non-interactively and then refreshes
-their saved lists in:
-  $APPS_DIR
-
-Enabled managers:
-  $ENABLED_MANAGERS
-EOF
-      ;;
-    restore)
-      cat <<EOF
-dfm restore [all|dotfiles|repos|mgr] — Restore Environment
-
-Restores your backed-up environment onto this machine:
-  1. Brewfile (if brew is enabled)
-  2. Dotfiles symlinks ($BACKUP_DIR -> ~)
-  3. Standalone GitHub repos ($GITHUB_MANIFEST)
-  4. Remaining package/plugin managers ($ENABLED_MANAGERS)
-  5. Optional personal script ($USER_SETUP_SCRIPT)
-EOF
-      ;;
-    repos)
-      cat <<EOF
-dfm repos — Sync Standalone GitHub Config Repos
-
-Clones missing repos or runs 'git pull --ff-only' for existing
-repos listed in:
-  $GITHUB_MANIFEST
-
-Entries:
-EOF
-      [ -f "$GITHUB_MANIFEST" ] && cat "$GITHUB_MANIFEST" || echo "  (not found)"
-      ;;
-    snapshot)
-      cat <<EOF
-dfm snapshot — Backup Unpushed GitHub Configs
-
-Mirrors each repo in $GITHUB_MANIFEST (excluding .git) into:
-  $SNAPSHOTS_DIR
-
-Protects uncommitted/unpushed local edits in your sync folder
-without cluttering your GitHub commit history.
-EOF
-      ;;
-    schedule)
-      cat <<EOF
-dfm schedule [weekly [day] [HH:MM]|daily [HH:MM]|off|status|run]
-
-Configures automatic scheduled updates (runs 'dfm update all'
-and 'dfm snapshot'):
-  macOS: launchd (~/Library/LaunchAgents/com.dfm.scheduled-update.plist)
-  Linux: crontab (# dfm-scheduled-update)
-
-Examples:
-  dfm schedule weekly mon 09:30
-  dfm schedule daily 21:00
-
-Current status:
-EOF
-      manage_schedule status
-      ;;
-    init)
-      cat <<EOF
-dfm init — Initialize User Config
-
-Creates default configuration files in $DFM_CONFIG_DIR if they
-do not already exist (never overwrites existing files):
-  - $DFM_CONFIG_DIR/settings.conf
-  - $DFM_CONFIG_DIR/github_repos.txt
-EOF
-      ;;
-    setup)
-      cat <<EOF
-dfm setup — First-Time Machine Bootstrap
-
-Sets up a brand-new macOS or Linux machine from scratch:
-  1. Installs Homebrew (macOS) & core tools (stow, fzf, jq)
-  2. Initializes ~/.config/dfm/ (dfm init)
-  3. Links dfm into ~/.local/bin/dfm (if not installed via Brew)
-  4. Runs 'dfm restore all'
-EOF
-      ;;
-    status)
-      cat <<EOF
-dfm status — Active Configuration & Manager Status
-
-Displays all resolved paths from $DFM_CONFIG_DIR/settings.conf
-and checks availability + saved package counts for each manager.
-EOF
-      ;;
-  esac
+  if command -v python3 >/dev/null 2>&1 && [ -f "$ROOT_DIR/core/symlinks.py" ]; then
+    python3 "$ROOT_DIR/core/symlinks.py" status
+  else
+    local broken_links
+    broken_links="$(find "$HOME" "$HOME/.config" -maxdepth 2 -type l ! -exec test -e {} \; -print 2>/dev/null | sort -u || true)"
+    if [ -n "$broken_links" ]; then
+      echo ""
+      echo "=== Broken Symlinks (Warning) ==="
+      printf '%s\n' "$broken_links" | sed 's/^/  /'
+    fi
+  fi
 }
 
 parse_weekday() {
@@ -369,21 +407,7 @@ manage_schedule() {
   local self_bin
   self_bin="$(command -v dfm 2>/dev/null || echo "$ROOT_DIR/dfm")"
 
-  if [ -z "$sub" ]; then
-    if command -v fzf >/dev/null 2>&1; then
-      sub="$(printf '%s\n' \
-        "weekly  - Schedule weekly (default: Sunday 10:00)" \
-        "daily   - Schedule daily (default: 10:00)" \
-        "off     - Disable scheduled updates" \
-        "status  - Show current schedule" \
-        "run     - Run scheduled update now" \
-        | fzf --height=30% --reverse --bind='ctrl-j:down,ctrl-k:up,esc:abort' --prompt="dfm schedule> " \
-        | awk '{print $1}')" || return 0
-      [ -z "$sub" ] && return 0
-    else
-      sub="status"
-    fi
-  fi
+  [ -z "$sub" ] && sub="status"
 
   local weekday="0" hour="10" minute="0"
   if [ "$sub" = "weekly" ] || [ "$sub" = "daily" ]; then
@@ -527,94 +551,60 @@ EOF
   fi
 }
 
-run_menu_action() {
-  local choice="${1:-}"
-  case "$choice" in
-    tree)     bash "$ROOT_DIR/core/manage_backup.sh" ;;
-    dump)     run_managers dump all ;;
-    update)   run_managers update all ;;
-    restore)  restore_target all ;;
-    repos)    bash "$ROOT_DIR/core/install_repos.sh" ;;
-    snapshot) snapshot_github_repos ;;
-    schedule) manage_schedule "" ;;
-    init)     init_config ;;
-    setup)    bash "$ROOT_DIR/core/install.sh" ;;
-    status)   show_status; printf "\nPress Enter to continue..."; read -r _ ;;
-  esac
-}
-
-interactive_menu() {
-  require_cmd_hint fzf || exit 1
+usage() {
   local ver cfg_path bkp_path
   ver="$(get_version)"
   cfg_path="${DFM_CONFIG_DIR/#$HOME/~}/settings.conf"
-  bkp_path="${BACKUP_DIR/#$HOME/~}"
+  bkp_path="${BACKUP_ROOT/#$HOME/~}"
 
-  printf '%s\n' \
-    "tree      - Manage dotfiles & folders tree (Sync folder)" \
-    "dump      - Dump all enabled app/package lists to $APPS_DIR" \
-    "update    - Upgrade all enabled apps & dump lists" \
-    "restore   - Restore dotfiles symlinks, GitHub repos & saved apps" \
-    "repos     - Clone / pull standalone GitHub config repos" \
-    "snapshot  - Snapshot GitHub config repos to $SNAPSHOTS_DIR" \
-    "schedule  - Configure automatic updates (launchd on macOS / cron on Linux)" \
-    "init      - Create default config files in $DFM_CONFIG_DIR" \
-    "setup     - First-time machine bootstrap (Homebrew, deps, links & restore)" \
-    "status    - Show current settings & manager status" \
-    | fzf --height=70% --reverse \
-        --preview="bash \"$ROOT_DIR/dfm\" _describe {1}" \
-        --preview-window="right:58%:wrap:hidden" \
-        --bind="ctrl-j:down,ctrl-k:up,?:toggle-preview,ctrl-/:toggle-preview,esc:abort,enter:execute(bash \"$ROOT_DIR/dfm\" _run {1})" \
-        --header="dfm v${ver}
+  cat <<EOF
+dfm v${ver}
 Config: ${cfg_path}
 Backup: ${bkp_path}
-Type to filter | ↑/↓ C-j/C-k: move | ?: description | Enter: run | Esc: quit" \
-        --prompt="dfm> " >/dev/null || true
-}
 
-usage() {
-  cat <<EOF
-Usage: dfm [command] [args]
+Usage: dfm <command> [args]
 
 Commands:
-  (no args)                      Open interactive menu
-  init                           Initialize ~/.config/dfm/settings.conf & github_repos.txt
-  setup                          First-time machine bootstrap (brew, deps, links & restore)
+  config [path]                  Show or set backup path in ~/.config/dfm/settings.conf
+  init [path]                    Initialize settings.conf and <BACKUP_ROOT>/github_repos.txt
+  setup [path]                   First-time machine bootstrap (brew, deps, links & restore)
   tree                           Open dotfiles & folders tree manager
   dump [mgr|all]                 Dump installed package lists (default: all)
   update [mgr|all]               Upgrade packages and dump lists (default: all)
   restore [all|dotfiles|repos|mgr]
                                  Restore dotfiles symlinks, GitHub repos & packages (default: all)
-  repos                          Clone/update standalone GitHub config repos
+  repos [add <url|dir> [path]|list|rm <target>|sync]
+                                 Manage standalone GitHub config repos (default: sync)
   snapshot                       Snapshot GitHub config repos to SNAPSHOTS_DIR
+  fix                            Check and interactively fix dead or mismatched symlinks
   schedule [status|weekly [day] [HH:MM]|daily [HH:MM]|off|run]
                                  Manage automatic scheduled updates
   status                         Show settings and package manager status
   -v, --version                  Show dfm version
+  -h, --help                     Show this help message
 EOF
 }
 
 main() {
   local cmd="${1:-}"
   case "$cmd" in
-    _describe) describe_action "${2:-}"; return 0 ;;
     -v|--version|version) show_version; return 0 ;;
-    -h|--help|help) usage; return 0 ;;
+    ""|-h|--help|help)    usage; return 0 ;;
   esac
 
   ensure_brew_in_path
 
   case "$cmd" in
-    "")       interactive_menu ;;
-    _run)     run_menu_action "${2:-}" ;;
-    init)     init_config ;;
-    setup)    bash "$ROOT_DIR/core/install.sh" ;;
+    config)   shift; configure_backup_path "$@" ;;
+    init)     shift; init_config "$@" ;;
+    setup)    shift; bash "$ROOT_DIR/core/install.sh" "$@" ;;
     tree)     bash "$ROOT_DIR/core/manage_backup.sh" "${2:-}" ;;
     dump)     run_managers dump "${2:-all}" ;;
     update)   run_managers update "${2:-all}" ;;
     restore)  restore_target "${2:-all}" ;;
-    repos)    bash "$ROOT_DIR/core/install_repos.sh" ;;
+    repos)    shift; manage_repos "$@" ;;
     snapshot) snapshot_github_repos ;;
+    fix)      shift; fix_symlinks "$@" ;;
     schedule) shift; manage_schedule "$@" ;;
     status)   show_status ;;
     *)        echo "Unknown command: $cmd" >&2; usage; exit 1 ;;

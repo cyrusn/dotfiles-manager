@@ -6,6 +6,10 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$SCRIPT_DIR/lib/common.sh"
 load_dfm_settings "$SCRIPT_DIR"
 
+if command -v python3 >/dev/null 2>&1 && [ -f "$SCRIPT_DIR/core/repos.py" ]; then
+  exec python3 "$SCRIPT_DIR/core/repos.py" sync
+fi
+
 if [ ! -f "$GITHUB_MANIFEST" ]; then
   echo "Warning: GITHUB_MANIFEST not found ($GITHUB_MANIFEST); skipping repos." >&2
   exit 0

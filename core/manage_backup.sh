@@ -106,9 +106,13 @@ apply_pending() {
   done < "$pending_file"
 
   if [ "$need_stow" -eq 1 ]; then
-    pushd "$DOTFILES_DIR" >/dev/null
-    stow -t ~ .
-    popd >/dev/null
+    if command -v python3 >/dev/null 2>&1 && [ -f "$SCRIPT_DIR/core/symlinks.py" ]; then
+      python3 "$SCRIPT_DIR/core/symlinks.py" restore --quiet-ok
+    else
+      pushd "$DOTFILES_DIR" >/dev/null
+      stow --ignore='\.DS_Store' -v -t ~ .
+      popd >/dev/null
+    fi
   fi
 }
 

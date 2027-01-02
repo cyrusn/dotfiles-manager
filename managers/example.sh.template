@@ -1,6 +1,7 @@
 #!/bin/bash
 # Template for adding a custom package manager to dotfiles-manager.
-# Copy to managers/<name>.sh, make executable, and add <name> to ENABLED_MANAGERS in settings.conf.
+# Copy to <BACKUP_ROOT>/managers/<name>.sh (or ~/.config/dfm/managers/<name>.sh),
+# make executable, and add <name> to ENABLED_MANAGERS if not a built-in manager name.
 # Each manager implements: restore, dump, update, status.
 set -euo pipefail
 
